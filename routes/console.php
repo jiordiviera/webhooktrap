@@ -23,14 +23,16 @@ Schedule::job(new RunIdentityMaintenance)->everyFiveMinutes()->withoutOverlappin
 Schedule::job(new PurgeDeletedAccounts)->everyFiveMinutes()->withoutOverlapping();
 
 // Workspace: projects soft-deleted more than 24 h ago are hard-deleted (schema.md §8).
-Schedule::job(new PurgeDeletedProjects)->hourly()->withoutOverlapping();
+// Hourly jobs avoid minute 0: the shared host's other schedulers and the uptime
+// checks all start then, and the CPU burst slowed /health past the alert threshold.
+Schedule::job(new PurgeDeletedProjects)->hourlyAt(17)->withoutOverlapping();
 
 // Capture: account captures past the project's capture retention (domain §12).
 Schedule::job(new PurgeExpiredCaptures)->dailyAt('03:15')->withoutOverlapping();
 
 // Capture: re-derive stale captures (a pack update, or a failed derivation job);
 // queues one batched job per project on `maintenance`.
-Schedule::command('captures:rederive')->hourly()->withoutOverlapping();
+Schedule::command('captures:rederive')->hourlyAt(43)->withoutOverlapping();
 
 // Agent: unconfirmed agents revoked 10 minutes after pair (RE-1); expired tokens, nonces, old codes.
 Schedule::job(new RunAgentMaintenance)->everyMinute()->withoutOverlapping();
