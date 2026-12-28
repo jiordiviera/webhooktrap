@@ -37,7 +37,7 @@ WORKDIR /app
 # loaded on this exact base on 2026-11-15; `uv` is kept because ReactPHP picks ExtUvLoop first and
 # the Reverb docs recommend it. `event` is the tested fallback. Never install both.
 # argon2id (domain-model §2.1 rev. 6): the build fails if PHP lacks PASSWORD_ARGON2ID.
-RUN install-php-extensions bcmath gd intl opcache pcntl pdo_pgsql redis zip uv \
+RUN install-php-extensions bcmath gd intl opcache pcntl pdo_pgsql redis-6.3.0 zip uv \
     && php -r 'exit(extension_loaded("uv") ? 0 : 1);' \
     && php -r 'exit(defined("PASSWORD_ARGON2ID") ? 0 : 1);'
 
