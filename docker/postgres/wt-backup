@@ -140,10 +140,27 @@ archive_lag() {
     if [ -n "$oldest" ]; then echo $(( $(now) - oldest )); else echo 0; fi
 }
 
+# For /health (archive_lag_seconds, measured at archive_lag_at).
+measure_lag() {
+    status_set archive_lag_seconds "$(archive_lag)"
+    status_set archive_lag_at "$(now)"
+}
 # Run a command while draining the queue in the background (backup and check wait for the WAL
-# they produce to reach the repository).
+# they produce to reach the repository). Once a minute, also measure the lag and ship the ledger:
+# a full backup can last longer than the 5 min /health accepts for a lag measurement.
 with_drain() {
-    ( while :; do archive_drain || true; sleep 2; done ) &
+    (
+        last_tick=0
+        while :; do
+            archive_drain || true
+            if [ $(( $(now) - last_tick )) -ge 60 ]; then
+                last_tick=$(now)
+                measure_lag || true
+                ledger_ship || true
+            fi
+            sleep 2
+        done
+    ) &
     drainer=$!
     set +e; "$@"; rc=$?; set -e
     kill "$drainer" 2>/dev/null || true
@@ -291,8 +308,8 @@ case "$NAME" in
             if [ $(( $(now) - last_verify )) -ge 604800 ]; then ledger_verify || true; last_verify=$(now); fi
             # For /health (archive_lag_seconds, measured at archive_lag_at), once a minute.
             if [ $(( $(now) - last_lag )) -ge 60 ]; then
-                lag=$(archive_lag); last_lag=$(now)
-                status_set archive_lag_seconds "$lag"; status_set archive_lag_at "$last_lag"
+                last_lag=$(now)
+                measure_lag
             fi
             sleep 10
         done
