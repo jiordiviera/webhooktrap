@@ -233,7 +233,24 @@ services:
   valkey: # HD-8
     <<: *hardening
     image: valkey/valkey:8-alpine@sha256:2602ace2be6569bc2bbb06f873776516ab9089821525be34f4305c67eb9db02a
-    command: ["sh", "-c", "exec valkey-server --requirepass \"$$(cat /run/secrets/valkey_password)\" --appendonly yes --appendfsync everysec --maxmemory $${VALKEY_MAXMEMORY} --maxmemory-policy noeviction"]
+    command:
+      - sh
+      - -c
+      - |
+        # After a power cut the last AOF can end in zero bytes, and Valkey then refuses to start.
+        # Only trailing zeros are removed (under 1 MiB), after a copy. Anything else is left alone.
+        d=/data/appendonlydir
+        n=$$(awk '$$6=="i"{n=$$2} END{print n}' "$$d/appendonly.aof.manifest" 2>/dev/null)
+        f="$$d/$$n"
+        if [ -n "$$n" ] && [ -f "$$f" ] && [ "$$(tail -c1 "$$f" | od -An -tx1 | tr -d ' \n')" = 00 ]; then
+          z=$$(tail -c 1048576 "$$f" | od -An -v -tx1 | awk '{for(i=1;i<=NF;i++) z=($$i=="00")?z+1:0} END{print z+0}')
+          s=$$(stat -c %s "$$f")
+          if [ "$$z" -lt 1048576 ]; then
+            b="/data/aof-repair/$$n.$$s"
+            mkdir -p /data/aof-repair && cp "$$f" "$$b" && truncate -s "$$((s - z))" "$$f" && echo "aof-repair: removed $$z zero bytes, copy in $$b"
+          fi
+        fi
+        exec valkey-server --requirepass "$$(cat /run/secrets/valkey_password)" --appendonly yes --appendfsync everysec --maxmemory $${VALKEY_MAXMEMORY} --maxmemory-policy noeviction
     environment: [VALKEY_MAXMEMORY]
     secrets: [valkey_password]
     cap_add: [SETUID, SETGID]
